@@ -1,0 +1,23 @@
+[Unit]
+Description=Forward queued SMS to Telegram
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/pi-sms-relay/relay.py forward
+User=pi-sms-relay
+LoadCredential=telegram:/etc/pi-sms-relay/telegram.conf
+Restart=on-failure
+RestartSec=30s
+StateDirectory=pi-sms-relay
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

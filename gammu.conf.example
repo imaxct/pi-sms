@@ -1,0 +1,16 @@
+[gammu]
+# Copy the working port and connection settings from /etc/gammu-smsdrc.
+device = /dev/serial/by-id/REPLACE_WITH_MODEM_PORT
+connection = at
+
+[smsd]
+service = sql
+driver = sqlite3
+DBDir = /var/lib/pi-sms-relay
+database = inbox.db
+PhoneID = pi-relay
+StatusFrequency = 60
+send = no
+receive = yes
+logfile = stderr
+debuglevel = 0
