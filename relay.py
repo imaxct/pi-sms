@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -39,8 +40,18 @@ def initialize(path, schema):
                    "(inbox_id INTEGER PRIMARY KEY, offset INTEGER NOT NULL)")
 
 
-def supervise(db, child, *, poll=15, grace=300, clock=time.monotonic):
-    last_value = None
+def heartbeat(db):
+    return db.execute("SELECT MAX(TimeOut) FROM phones WHERE ID='pi-relay'").fetchone()[0]
+
+
+def notify_ready():
+    address = os.environ.get("NOTIFY_SOCKET")
+    if address:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(b"READY=1", "\0" + address[1:] if address.startswith("@") else address)
+
+
+def supervise(db, child, last_value, *, poll=15, grace=300, clock=time.monotonic, ready=notify_ready):
     last_change = clock()
     while True:
         try:
@@ -49,11 +60,14 @@ def supervise(db, child, *, poll=15, grace=300, clock=time.monotonic):
             pass
         else:
             raise SystemExit(f"Gammu exited (status {status}); requesting restart")
-        value = db.execute("SELECT MAX(TimeOut) FROM phones WHERE ID='pi-relay'").fetchone()[0]
+        value = heartbeat(db)
         now = clock()
         if value is not None and value != last_value:
             last_change = now
             last_value = value
+            if ready is not None:
+                ready()
+                ready = None
         if now - last_change >= grace:
             # On main-process exit systemd stops the whole cgroup before restarting.
             raise SystemExit("No Gammu heartbeat for five minutes; requesting modem service restart")
@@ -68,9 +82,13 @@ def credentials():
         chat = cfg["telegram"]["chat_id"].strip()
     except (OSError, UnicodeError, KeyError, configparser.Error):
         raise SystemExit("Cannot read [telegram] token and chat_id from service credential") from None
+    validate_credentials(token, chat)
+    return token, chat
+
+
+def validate_credentials(token, chat):
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(r"-?[0-9]+", chat):
         raise SystemExit("Set a valid bot token and numeric chat_id in telegram.conf")
-    return token, chat
 
 
 class DeliveryError(Exception):
@@ -174,8 +192,9 @@ if __name__ == "__main__":
         initialize(DB, Path(sys.argv[2]))
     elif sys.argv[1:] == ["receive"]:
         db = connect()
+        previous = heartbeat(db)
         child = subprocess.Popen(["/usr/bin/gammu-smsd", "-c", GAMMU_CONFIG])
-        supervise(db, child)
+        supervise(db, child, previous)
     elif sys.argv[1:] == ["forward"]:
         forward(connect())
     else:

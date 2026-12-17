@@ -69,13 +69,23 @@ class RelayTest(unittest.TestCase):
         db = Mock()
         db.execute.return_value.fetchone.side_effect = [(None,), ("A",), ("B",), ("B",), ("B",)]
         times = iter([0, 60, 120, 300, 540, 600])
+        ready = Mock()
         with self.assertRaisesRegex(SystemExit, "No Gammu heartbeat"):
-            relay.supervise(db, child, clock=times.__next__)
+            relay.supervise(db, child, None, clock=times.__next__, ready=ready)
+        ready.assert_called_once_with()
         self.assertEqual(child.wait.call_count, 5)
         child.wait.side_effect = None
         child.wait.return_value = 1
         with self.assertRaisesRegex(SystemExit, "Gammu exited"):
-            relay.supervise(db, child)
+            relay.supervise(db, child, None)
+
+    def test_stale_heartbeat_is_not_startup_readiness(self):
+        child, db, ready = Mock(), Mock(), Mock()
+        child.wait.side_effect = subprocess.TimeoutExpired("dummy", 1)
+        db.execute.return_value.fetchone.return_value = ("old",)
+        with self.assertRaisesRegex(SystemExit, "No Gammu heartbeat"):
+            relay.supervise(db, child, "old", clock=iter([0, 60, 300]).__next__, ready=ready)
+        ready.assert_not_called()
 
     def test_packaged_gammu_receives_from_dummy_phone(self):
         """Real Gammu and SQLite driver; no serial device, internet or credentials."""

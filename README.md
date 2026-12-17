@@ -15,51 +15,33 @@ webhook, inbound network ports or Telegram polling.
    sudo apt install git python3 gammu-smsd libdbd-sqlite3 ca-certificates
    git clone https://github.com/imaxct/pi-sms.git
    cd pi-sms
+   ```
+
+2. Leave the modem plugged in. If the old script is a `RunOnReceive` hook,
+   there is nothing to stop manually; the relay doesn't import that hook. If
+   you instead scheduled a separate script that opens the modem, turn off that
+   job first. Start your bot in the destination Telegram chat, then run:
+
+   ```sh
    sudo sh install.sh
    ```
 
-   The installer does **not** stop your old setup, start a service, replace
-   `/etc/gammu-smsdrc`, overwrite existing relay settings, or import old SMS.
-   The new inbox is `/var/lib/pi-sms-relay/inbox.db`. Use this dedicated
-   database, not an existing shared Gammu database.
+   The installer reuses a configured relay or imports the modem settings from
+   `/etc/gammu-smsdrc`. If needed, it prompts for the correct serial port, bot
+   token (hidden) and numeric chat ID. It never searches old scripts for
+   secrets. For unattended installs, preconfigure `gammu.conf` and
+   `telegram.conf` under `/etc/pi-sms-relay/` using the examples; keep the
+   latter root-only (0600). Missing input without a terminal stops installation
+   before any service switch.
 
-2. Set the modem port:
+   The installer starts the forwarder and switches the modem from stock Gammu
+   to `pi-sms-modem`. It waits for a new modem heartbeat before enabling both
+   relay units at boot and disabling stock Gammu. If the supervised modem
+   fails to start, it restarts the stock daemon if it was previously running.
+   The original Gammu configuration and inbox are not replaced or imported;
+   the relay uses its own `/var/lib/pi-sms-relay/inbox.db`.
 
-   ```sh
-   ls -l /dev/serial/by-id/
-   sudoedit /etc/pi-sms-relay/gammu.conf
-   ```
-
-   Use the serial interface that your **working** `[gammu]` section uses. If
-   the modem exposes several ports, match your existing `ttyUSB` or `ttyACM`
-   to its symlink; don't just pick the first one. If there is no `by-id` link,
-   keep the known-working path or use its `/dev/serial/by-path/` link. Keep
-   any required connection, model and SIM PIN settings, in their original
-   sections. Keep the new `[smsd]` database settings, `PhoneID` and
-   `StatusFrequency`; don't copy your old `RunOnReceive` hook.
-
-3. Configure your existing bot:
-
-   ```sh
-   sudoedit /etc/pi-sms-relay/telegram.conf
-   ```
-
-   Enter the bot token and numeric chat ID from your old script, **without
-   quotes**. Open the bot in the destination private chat and press **Start**
-   if you haven't already. Don't paste the token into chat or put it in a shell
-   command. This file is root-only; systemd passes it to the forwarder as a
-   credential. After editing it later, restart `pi-sms-telegram`.
-
-4. Stop your old polling script or cron job so it cannot relaunch and compete
-   for the modem. Switch from the stock daemon to the supervised one:
-
-   ```sh
-   sudo systemctl disable --now gammu-smsd.service
-   sudo systemctl enable --now pi-sms-modem.service pi-sms-telegram.service
-   sudo systemctl status pi-sms-modem pi-sms-telegram --no-pager
-   ```
-
-   Send a harmless test SMS from another phone. For an offline-queue test, stop
+3. Send a harmless test SMS from another phone. For an offline-queue test, stop
    **only** `pi-sms-telegram`, send another SMS, wait for Gammu to receive it,
    then start `pi-sms-telegram`. The queued SMS should arrive without resending
    it. Both services start automatically on subsequent boots.
@@ -70,7 +52,8 @@ The modem service is the **only** process that opens the serial port. Gammu
 stores incoming SMS locally. Its main loop updates `phones.TimeOut` every
 minute, even with no incoming texts. If Gammu exits or that value does not
 advance for five minutes (including startup), systemd stops the receiver's
-process group and starts it again after 30 seconds. This does not reboot the Pi,
+process group (SIGKILL after 15 seconds if it ignores SIGTERM) and starts it
+again after 30 seconds. This does not reboot the Pi,
 reset the SIM, or kill unrelated USB devices.
 
 The independent forwarder sends the oldest queued decoded text first. It

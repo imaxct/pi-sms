@@ -5,6 +5,8 @@ After=gammu-smsd.service
 StartLimitIntervalSec=0
 
 [Service]
+Type=notify
+TimeoutStartSec=6min
 ExecStart=/usr/bin/python3 -I /usr/local/lib/pi-sms-relay/relay.py receive
 User=pi-sms-relay
 SupplementaryGroups=dialout
